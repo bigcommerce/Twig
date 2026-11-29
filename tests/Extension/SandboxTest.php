@@ -212,6 +212,37 @@ class SandboxTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * @dataProvider getSandboxUnallowedToStringCollectionTests
+     */
+    public function testSandboxUnallowedToStringCollections($template, $context)
+    {
+        $twig = $this->getEnvironment(true, [], ['index' => $template], ['if'], ['join', 'replace'], [], [], []);
+        try {
+            $twig->load('index')->render($context);
+            $this->fail('Sandbox throws a SecurityError exception when an object in a collection is implicitly coerced to string');
+        } catch (SecurityError $e) {
+            $this->assertInstanceOf('\Twig\Sandbox\SecurityNotAllowedMethodError', $e, 'Exception should be an instance of Twig_Sandbox_SecurityNotAllowedMethodError');
+            $this->assertEquals('Twig\Tests\Extension\FooObject', $e->getClassName(), 'Exception should be raised on the "Twig\Tests\Extension\FooObject" class');
+            $this->assertEquals('__tostring', $e->getMethodName(), 'Exception should be raised on the "__toString" method');
+        }
+    }
+
+    public function getSandboxUnallowedToStringCollectionTests()
+    {
+        $array = ['obj' => new FooObject()];
+        $traversable = new \ArrayObject([new FooObject()]);
+
+        return [
+            'join_array' => ['{{ items|join(",") }}', ['items' => $array]],
+            'join_traversable' => ['{{ items|join(",") }}', ['items' => $traversable]],
+            'replace_array' => ['{{ "obj"|replace(items) }}', ['items' => $array]],
+            'in_needle' => ['{% if needle in items %}{% endif %}', ['needle' => new FooObject(), 'items' => ['z']]],
+            'not_in_haystack_array' => ['{% if "z" not in items %}{% endif %}', ['items' => $array]],
+            'not_in_haystack_traversable' => ['{% if "z" not in items %}{% endif %}', ['items' => $traversable]],
+        ];
+    }
+
+    /**
      * @dataProvider getSandboxAllowedToStringTests
      */
     public function testSandboxAllowedToString($template, $output)

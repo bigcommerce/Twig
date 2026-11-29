@@ -16,6 +16,8 @@ use Twig\Node\CheckSecurityCallNode;
 use Twig\Node\CheckSecurityNode;
 use Twig\Node\CheckToStringNode;
 use Twig\Node\Expression\Binary\ConcatBinary;
+use Twig\Node\Expression\Binary\InBinary;
+use Twig\Node\Expression\Binary\NotInBinary;
 use Twig\Node\Expression\Binary\RangeBinary;
 use Twig\Node\Expression\FilterExpression;
 use Twig\Node\Expression\FunctionExpression;
@@ -68,6 +70,15 @@ class SandboxNodeVisitor extends AbstractNodeVisitor
             // the .. operator is equivalent to the range() function
             if ($node instanceof RangeBinary && !isset($this->functions['range'])) {
                 $this->functions['range'] = $node;
+            }
+
+            // the "in"/"not in" operators loosely compare the needle against
+            // every element of the haystack, coercing objects to string; this
+            // happens regardless of the surrounding output context, so the
+            // operands are wrapped unconditionally (CVE-2026-48807)
+            if ($node instanceof InBinary || $node instanceof NotInBinary) {
+                $this->wrapNode($node, 'left');
+                $this->wrapNode($node, 'right');
             }
 
             if ($node instanceof PrintNode) {
