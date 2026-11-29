@@ -1,3 +1,7 @@
+# 1.44.9 (2026-XX-XX)
+
+ * Fix a sandbox __toString() policy bypass through implicit string coercions (comparisons, the range operator, the "empty" test, template-name expressions and dynamic attribute names) that were not guarded by the sandbox (CVE-2026-47732)
+
 # 1.44.8 (2024-09-09)
 
  * Fix a security issue when an included sandboxed template has been loaded before without the sandbox context

@@ -212,6 +212,37 @@ class SandboxTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * @dataProvider getSandboxUnallowedToStringCoercionTests
+     */
+    public function testSandboxUnallowedToStringCoercions($template)
+    {
+        $twig = $this->getEnvironment(true, [], ['index' => $template], ['if', 'for', 'set', 'include', 'import', 'from', 'extends'], [], ['Twig\Tests\Extension\FooObject' => 'getAnotherFooObject'], [], ['range']);
+        try {
+            $twig->load('index')->render(self::$params);
+            $this->fail('Sandbox throws a SecurityError exception when an object with an unallowed __toString() method is implicitly coerced to string');
+        } catch (SecurityError $e) {
+            $this->assertInstanceOf('\Twig\Sandbox\SecurityNotAllowedMethodError', $e, 'Exception should be an instance of Twig_Sandbox_SecurityNotAllowedMethodError');
+            $this->assertEquals('Twig\Tests\Extension\FooObject', $e->getClassName(), 'Exception should be raised on the "Twig\Tests\Extension\FooObject" class');
+            $this->assertEquals('__tostring', $e->getMethodName(), 'Exception should be raised on the "__toString" method');
+        }
+    }
+
+    public function getSandboxUnallowedToStringCoercionTests()
+    {
+        return [
+            'comparison_equal' => ['{% if obj == "" %}{% endif %}'],
+            'comparison_greater' => ['{% if obj > "" %}{% endif %}'],
+            'matches' => ['{% if obj matches "/x/" %}{% endif %}'],
+            'range' => ['{% for i in obj..obj %}{% endfor %}'],
+            'empty_test' => ['{% if obj is empty %}{% endif %}'],
+            'include_name' => ['{% include obj %}'],
+            'import_name' => ['{% import obj as m %}'],
+            'extends_parent' => ['{% extends obj %}'],
+            'dynamic_attribute_name' => ['{{ arr[obj] }}'],
+        ];
+    }
+
+    /**
      * @dataProvider getSandboxAllowedToStringTests
      */
     public function testSandboxAllowedToString($template, $output)
