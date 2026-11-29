@@ -1,3 +1,7 @@
+# 1.44.9 (2026-XX-XX)
+
+ * Fix a sandbox allow-list bypass where the security check was bound to template construction and skipped for a cached template rendered under a changed sandbox state (CVE-2026-49981)
+
 # 1.44.8 (2024-09-09)
 
  * Fix a security issue when an included sandboxed template has been loaded before without the sandbox context
