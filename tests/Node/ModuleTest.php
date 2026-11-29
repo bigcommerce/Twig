@@ -12,6 +12,8 @@ namespace Twig\Tests\Node;
  */
 
 use Twig\Environment;
+use Twig\Error\RuntimeError;
+use Twig\Loader\ArrayLoader;
 use Twig\Node\Expression\AssignNameExpression;
 use Twig\Node\Expression\ConditionalExpression;
 use Twig\Node\Expression\ConstantExpression;
@@ -266,5 +268,27 @@ EOF
         , $twig, true];
 
         return $tests;
+    }
+
+    // CVE-2026-46633
+    public function testUseTagTemplateNameDoesNotInjectPhpInCompiledOutput()
+    {
+        $evil = "evil' . print('BAD-EOL') . '.twig";
+        $twig = new Environment(new ArrayLoader([
+            'index.twig' => '{% use "'.$evil.'" with foo as bar %}',
+            $evil => '',
+        ]));
+
+        ob_start();
+        try {
+            $twig->render('index.twig');
+            $this->fail('Expected a RuntimeError as block "foo" does not exist in the trait.');
+        } catch (RuntimeError $e) {
+            $this->assertSame(sprintf('Block "foo" is not defined in trait "%s".', $evil), $e->getRawMessage());
+        } finally {
+            $output = ob_get_clean();
+        }
+
+        $this->assertSame('', $output);
     }
 }

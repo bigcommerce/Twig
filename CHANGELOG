@@ -1,3 +1,8 @@
+# 1.44.9 (2026-XX-XX)
+
+ * Fix PHP code injection via the `{% use %}` template name (CVE-2026-46633)
+ * Encode single quotes as `\x27` in `Compiler::string()`
+
 # 1.44.8 (2024-09-09)
 
  * Fix a security issue when an included sandboxed template has been loaded before without the sandbox context
