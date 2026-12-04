@@ -389,6 +389,36 @@ class SandboxTest extends \PHPUnit\Framework\TestCase
         $twig->load('main_49981')->render([]);
     }
 
+    // CVE-2026-46638: a {% sandbox %}{% include %} must re-run the security check
+    // even when the included template was already loaded outside the sandbox.
+    public function testSandboxTagIncludeWithPreloadedTemplate()
+    {
+        $twig = $this->getEnvironment(false, [], [
+            'sandbox_tag_include_index' => '{% sandbox %}{% include "sandbox_tag_include_partial" %}{% endsandbox %}',
+            'sandbox_tag_include_partial' => '{{ "hello"|upper }}',
+        ]);
+
+        // preload the included template outside the sandbox so its verdict is cached
+        $twig->load('sandbox_tag_include_partial');
+
+        $this->expectException(SecurityNotAllowedFilterError::class);
+        $twig->load('sandbox_tag_include_index')->render([]);
+    }
+
+    public function testSandboxTagIncludeIgnoreMissingWithPreloadedTemplate()
+    {
+        $twig = $this->getEnvironment(false, [], [
+            'sandbox_tag_include_im_index' => '{% sandbox %}{% include "sandbox_tag_include_im_partial" ignore missing %}{% endsandbox %}',
+            'sandbox_tag_include_im_partial' => '{{ "hello"|upper }}',
+        ]);
+
+        // preload the included template outside the sandbox so its verdict is cached
+        $twig->load('sandbox_tag_include_im_partial');
+
+        $this->expectException(SecurityNotAllowedFilterError::class);
+        $twig->load('sandbox_tag_include_im_index')->render([]);
+    }
+
     public function testMacrosInASandbox()
     {
         $twig = $this->getEnvironment(true, ['autoescape' => 'html'], ['index' => <<<EOF
