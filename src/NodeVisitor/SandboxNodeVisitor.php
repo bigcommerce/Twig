@@ -15,16 +15,29 @@ use Twig\Environment;
 use Twig\Node\CheckSecurityCallNode;
 use Twig\Node\CheckSecurityNode;
 use Twig\Node\CheckToStringNode;
+use Twig\Node\Expression\ArrayExpression;
 use Twig\Node\Expression\Binary\ConcatBinary;
+use Twig\Node\Expression\Binary\EqualBinary;
+use Twig\Node\Expression\Binary\GreaterBinary;
+use Twig\Node\Expression\Binary\GreaterEqualBinary;
+use Twig\Node\Expression\Binary\InBinary;
+use Twig\Node\Expression\Binary\LessBinary;
+use Twig\Node\Expression\Binary\LessEqualBinary;
+use Twig\Node\Expression\Binary\MatchesBinary;
+use Twig\Node\Expression\Binary\NotEqualBinary;
+use Twig\Node\Expression\Binary\NotInBinary;
 use Twig\Node\Expression\Binary\RangeBinary;
+use Twig\Node\Expression\ConditionalExpression;
 use Twig\Node\Expression\FilterExpression;
 use Twig\Node\Expression\FunctionExpression;
 use Twig\Node\Expression\GetAttrExpression;
 use Twig\Node\Expression\NameExpression;
+use Twig\Node\Expression\TestExpression;
+use Twig\Node\ImportNode;
+use Twig\Node\IncludeNode;
 use Twig\Node\ModuleNode;
 use Twig\Node\Node;
 use Twig\Node\PrintNode;
-use Twig\Node\SetNode;
 
 /**
  * @final
@@ -38,8 +51,6 @@ class SandboxNodeVisitor extends AbstractNodeVisitor
     protected $filters;
     protected $functions;
 
-    private $needsToStringWrap = false;
-
     protected function doEnterNode(Node $node, Environment $env)
     {
         if ($node instanceof ModuleNode) {
@@ -47,8 +58,6 @@ class SandboxNodeVisitor extends AbstractNodeVisitor
             $this->tags = [];
             $this->filters = [];
             $this->functions = [];
-
-            return $node;
         } elseif ($this->inAModule) {
             // look for tags
             if ($node->getNodeTag() && !isset($this->tags[$node->getNodeTag()])) {
@@ -69,29 +78,53 @@ class SandboxNodeVisitor extends AbstractNodeVisitor
             if ($node instanceof RangeBinary && !isset($this->functions['range'])) {
                 $this->functions['range'] = $node;
             }
+        }
 
+        // Wrap the children that this node implicitly coerces to string at
+        // runtime (PHP string casts, comparisons, range bounds, the "empty"
+        // test, template names resolved through the loader, ...) so the
+        // implicit __toString() goes through the sandbox policy regardless of
+        // where this node's result is used (CVE-2026-47732). ModuleNode is
+        // handled too, for the {% extends %} parent expression.
+        if ($this->inAModule) {
             if ($node instanceof PrintNode) {
-                $this->needsToStringWrap = true;
                 $this->wrapNode($node, 'expr');
-            }
-
-            if ($node instanceof SetNode && !$node->getAttribute('capture')) {
-                $this->needsToStringWrap = true;
-            }
-
-            // wrap outer nodes that can implicitly call __toString()
-            if ($this->needsToStringWrap) {
-                if ($node instanceof ConcatBinary) {
-                    $this->wrapNode($node, 'left');
-                    $this->wrapNode($node, 'right');
+            } elseif ($node instanceof ConcatBinary
+                || $node instanceof EqualBinary
+                || $node instanceof NotEqualBinary
+                || $node instanceof GreaterBinary
+                || $node instanceof GreaterEqualBinary
+                || $node instanceof LessBinary
+                || $node instanceof LessEqualBinary
+                || $node instanceof MatchesBinary
+                || $node instanceof RangeBinary
+                || $node instanceof InBinary
+                || $node instanceof NotInBinary
+            ) {
+                $this->wrapNode($node, 'left');
+                $this->wrapNode($node, 'right');
+            } elseif ($node instanceof FilterExpression) {
+                $this->wrapNode($node, 'node');
+                $this->wrapArrayNode($node, 'arguments');
+            } elseif ($node instanceof FunctionExpression) {
+                $this->wrapArrayNode($node, 'arguments');
+            } elseif ($node instanceof GetAttrExpression) {
+                // a method-like access may coerce any of its arguments to string
+                if ($node->hasNode('arguments')) {
+                    $this->wrapArrayNode($node, 'arguments');
                 }
-                if ($node instanceof FilterExpression) {
+            } elseif ($node instanceof TestExpression) {
+                // the "empty" test casts its operand to string in twig_test_empty();
+                // other built-in tests (same as, null, divisible by, ...) do not
+                // coerce their operands to string
+                if ('empty' === $node->getAttribute('name')) {
                     $this->wrapNode($node, 'node');
-                    $this->wrapArrayNode($node, 'arguments');
                 }
-                if ($node instanceof FunctionExpression) {
-                    $this->wrapArrayNode($node, 'arguments');
-                }
+            } elseif ($node instanceof IncludeNode || $node instanceof ImportNode) {
+                // the loader resolves the template-name expression by coercing it to a string
+                $this->wrapNode($node, 'expr');
+            } elseif ($node instanceof ModuleNode && $node->hasNode('parent')) {
+                $this->wrapNode($node, 'parent');
             }
         }
 
@@ -105,10 +138,6 @@ class SandboxNodeVisitor extends AbstractNodeVisitor
 
             $node->setNode('constructor_end', new Node([new CheckSecurityCallNode(), $node->getNode('constructor_end')]));
             $node->setNode('class_end', new Node([new CheckSecurityNode($this->filters, $this->tags, $this->functions), $node->getNode('class_end')]));
-        } elseif ($this->inAModule) {
-            if ($node instanceof PrintNode || $node instanceof SetNode) {
-                $this->needsToStringWrap = false;
-            }
         }
 
         return $node;
@@ -116,8 +145,23 @@ class SandboxNodeVisitor extends AbstractNodeVisitor
 
     private function wrapNode(Node $node, $name)
     {
+        if (!$node->hasNode($name)) {
+            return;
+        }
+
         $expr = $node->getNode($name);
         if ($expr instanceof NameExpression || $expr instanceof GetAttrExpression) {
+            $node->setNode($name, new CheckToStringNode($expr));
+        } elseif ($expr instanceof ArrayExpression) {
+            foreach ($expr as $subName => $_) {
+                $this->wrapNode($expr, $subName);
+            }
+        } elseif ($expr instanceof ConditionalExpression) {
+            // a ternary passes one of its branches through as its own value
+            $this->wrapNode($expr, 'expr2');
+            $this->wrapNode($expr, 'expr3');
+        } elseif ($expr instanceof FilterExpression || $expr instanceof FunctionExpression) {
+            // the call's return value may itself be a Stringable
             $node->setNode($name, new CheckToStringNode($expr));
         }
     }

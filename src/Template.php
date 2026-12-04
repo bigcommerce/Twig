@@ -121,6 +121,10 @@ abstract class Template implements \Twig_TemplateInterface
             return $this->parent;
         }
 
+        // doGetParent() may evaluate user expressions when the parent name is
+        // dynamic, so make sure the sandbox check has run (CVE-2026-49981).
+        $this->ensureSecurityChecked();
+
         try {
             $parent = $this->doGetParent($context);
 
@@ -211,6 +215,7 @@ abstract class Template implements \Twig_TemplateInterface
 
         if (null !== $template) {
             try {
+                $template->ensureSecurityChecked();
                 $template->$block($context, $blocks);
             } catch (Error $e) {
                 if (!$e->getSourceContext()) {
@@ -450,6 +455,7 @@ abstract class Template implements \Twig_TemplateInterface
     protected function displayWithErrorHandling(array $context, array $blocks = [])
     {
         try {
+            $this->ensureSecurityChecked();
             $this->doDisplay($context, $blocks);
         } catch (Error $e) {
             if (!$e->getSourceContext()) {
@@ -469,6 +475,20 @@ abstract class Template implements \Twig_TemplateInterface
 
             throw $e;
         }
+    }
+
+    /**
+     * Runs the sandbox security check against the current sandbox state.
+     *
+     * Templates compiled with the sandbox enabled override this method. The
+     * check runs here, at display time, rather than in the constructor so that
+     * a cached, reused Template instance is always checked against the sandbox
+     * state of the current render (CVE-2026-49981).
+     *
+     * This method is for internal use only and should never be called directly.
+     */
+    public function ensureSecurityChecked()
+    {
     }
 
     /**
@@ -531,6 +551,13 @@ abstract class Template implements \Twig_TemplateInterface
      */
     protected function getAttribute($object, $item, array $arguments = [], $type = self::ANY_CALL, $isDefinedTest = false, $ignoreStrictCheck = false)
     {
+        // a dynamic attribute name that is an object is coerced to string when
+        // used as an array offset, property or method name, so run it through
+        // the sandbox policy first (CVE-2026-47732)
+        if ($item instanceof \Stringable) {
+            $this->env->getExtension('\Twig\Extension\SandboxExtension')->ensureToStringAllowed($item);
+        }
+
         // array
         if (self::METHOD_CALL !== $type) {
             $arrayItem = \is_bool($item) || \is_float($item) ? (int) $item : $item;

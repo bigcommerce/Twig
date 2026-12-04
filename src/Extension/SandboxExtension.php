@@ -93,8 +93,50 @@ class SandboxExtension extends AbstractExtension
 
     public function ensureToStringAllowed($obj)
     {
-        if ($this->isSandboxed() && \is_object($obj) && method_exists($obj, '__toString')) {
+        if (!$this->isSandboxed()) {
+            return $obj;
+        }
+
+        return $this->doEnsureToStringAllowed($obj, new \SplObjectStorage());
+    }
+
+    private function doEnsureToStringAllowed($obj, \SplObjectStorage $seen)
+    {
+        if (\is_array($obj)) {
+            foreach ($obj as $v) {
+                if ($v) {
+                    $this->doEnsureToStringAllowed($v, $seen);
+                }
+            }
+
+            return $obj;
+        }
+
+        if (\is_object($obj) && method_exists($obj, '__toString')) {
             $this->policy->checkMethodAllowed($obj, '__toString');
+        }
+
+        // A Traversable would later be materialised (e.g. by filters such as
+        // "join" or "replace", or by the "in"/"not in" operators) and its
+        // elements coerced to string by PHP itself, bypassing the policy.
+        // Materialise it now and recursively check the contents (CVE-2026-48807).
+        if ($obj instanceof \Traversable) {
+            // guard against a self-referencing iterable to avoid infinite recursion
+            if (isset($seen[$obj])) {
+                return $obj;
+            }
+
+            $seen[$obj] = true;
+            $array = iterator_to_array($obj);
+            $this->doEnsureToStringAllowed($array, $seen);
+
+            // return the materialised array for a non-Stringable Traversable so
+            // that a one-shot iterator (e.g. a Generator) is not exhausted for
+            // the consumer; a Stringable container is returned as-is so "{{ obj }}"
+            // keeps using its __toString()
+            if (!(\is_object($obj) && method_exists($obj, '__toString'))) {
+                return $array;
+            }
         }
 
         return $obj;
