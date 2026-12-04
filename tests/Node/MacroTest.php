@@ -53,6 +53,8 @@ class MacroTest extends NodeTestCase
 // line 1
 public function getfoo(\$__foo__ = null, \$__bar__ = "Foo"$declaration)
 {
+    \$this->ensureSecurityChecked();
+
     \$context = \$this->env->mergeGlobals([
         "foo" => \$__foo__,
         "bar" => \$__bar__,

@@ -352,6 +352,43 @@ class SandboxTest extends \PHPUnit\Framework\TestCase
         }
     }
 
+    // CVE-2026-49981: a cached template is re-checked against the current sandbox
+    // state; one first rendered outside the sandbox must not keep an "all clear"
+    // verdict when later rendered inside it.
+    public function testSandboxReChecksSecurityForCachedTemplateWhenSandboxEnabled()
+    {
+        $twig = $this->getEnvironment(false, [], [
+            'cached_49981' => '{{ "hello"|upper }}',
+        ]);
+
+        // first render outside the sandbox must not freeze the verdict
+        $this->assertSame('HELLO', $twig->load('cached_49981')->render([]));
+
+        $twig->getExtension(SandboxExtension::class)->enableSandbox();
+
+        $this->expectException(SecurityNotAllowedFilterError::class);
+        $twig->load('cached_49981')->render([]);
+    }
+
+    // CVE-2026-49981: the same must hold for a macro called on a template that
+    // was imported (and so constructed) outside the sandbox.
+    public function testSandboxReChecksSecurityForPreloadedMacroTemplate()
+    {
+        $twig = $this->getEnvironment(false, [], [
+            'macros_49981' => '{% macro hello(n) %}{{ n|upper }}{% endmacro %}',
+            'main_49981' => '{% import "macros_49981" as m %}{{ m.hello("x") }}',
+            'preload_49981' => '{% import "macros_49981" as m %}',
+        ], ['import', 'macro']);
+
+        // preload the macro template outside the sandbox
+        $twig->load('preload_49981')->render([]);
+
+        $twig->getExtension(SandboxExtension::class)->enableSandbox();
+
+        $this->expectException(SecurityNotAllowedFilterError::class);
+        $twig->load('main_49981')->render([]);
+    }
+
     // CVE-2026-46638: a {% sandbox %}{% include %} must re-run the security check
     // even when the included template was already loaded outside the sandbox.
     public function testSandboxTagIncludeWithPreloadedTemplate()
