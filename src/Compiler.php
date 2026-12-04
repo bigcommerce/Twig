@@ -159,7 +159,8 @@ class Compiler implements \Twig_CompilerInterface
      */
     public function string($value)
     {
-        $this->source .= sprintf('"%s"', addcslashes($value, "\0\t\"\$\\"));
+        // Encode ' as \x27 so the output is safe inside single-quoted PHP literals too (CVE-2026-46633)
+        $this->source .= sprintf('"%s"', str_replace("'", '\\x27', addcslashes($value, "\0\t\"\$\\")));
 
         return $this;
     }

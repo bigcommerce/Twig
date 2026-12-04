@@ -1,5 +1,7 @@
 # 1.44.9 (2026-XX-XX)
 
+ * Fix PHP code injection via the `{% use %}` template name (CVE-2026-46633)
+ * Encode single quotes as `\x27` in `Compiler::string()`
  * Fix a sandbox __toString() policy bypass through implicit string coercions (comparisons, the range operator, the "empty" test, template-name expressions and dynamic attribute names) that were not guarded by the sandbox (CVE-2026-47732)
  * Fix a sandbox __toString() policy bypass where a collection of objects reached PHP string coercion through the "join" and "replace" filters (including Traversable arguments) and the "in"/"not in" operators without a policy check (CVE-2026-48807)
  * Fix a sandbox allow-list bypass where the security check was bound to template construction and skipped for a cached template rendered under a changed sandbox state (CVE-2026-49981)

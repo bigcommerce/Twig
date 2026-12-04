@@ -35,4 +35,15 @@ class CompilerTest extends \PHPUnit\Framework\TestCase
 
         setlocale(\LC_NUMERIC, $locale);
     }
+
+    public function testStringEncodesSingleQuotesAsHexEscape()
+    {
+        $compiler = new Compiler(new Environment($this->createMock('\Twig\Loader\LoaderInterface')));
+
+        $source = $compiler->string('it\'s "a" test')->getSource();
+
+        $this->assertSame('"it\x27s \"a\" test"', $source);
+        $this->assertStringNotContainsString("'", $source);
+        $this->assertSame('it\'s "a" test', eval('return '.$source.';'));
+    }
 }
