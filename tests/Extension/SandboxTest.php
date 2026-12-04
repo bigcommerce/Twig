@@ -17,6 +17,7 @@ use Twig\Extension\SandboxExtension;
 use Twig\Extension\StringLoaderExtension;
 use Twig\Loader\ArrayLoader;
 use Twig\Sandbox\SecurityError;
+use Twig\Sandbox\SecurityNotAllowedFilterError;
 use Twig\Sandbox\SecurityPolicy;
 
 class SandboxTest extends \PHPUnit\Framework\TestCase
@@ -349,6 +350,36 @@ class SandboxTest extends \PHPUnit\Framework\TestCase
             $this->assertInstanceOf('\Twig\Sandbox\SecurityNotAllowedTagError', $e, 'Exception should be an instance of Twig_Sandbox_SecurityNotAllowedTagError');
             $this->assertEquals('sandbox', $e->getTagName());
         }
+    }
+
+    // CVE-2026-46638: a {% sandbox %}{% include %} must re-run the security check
+    // even when the included template was already loaded outside the sandbox.
+    public function testSandboxTagIncludeWithPreloadedTemplate()
+    {
+        $twig = $this->getEnvironment(false, [], [
+            'sandbox_tag_include_index' => '{% sandbox %}{% include "sandbox_tag_include_partial" %}{% endsandbox %}',
+            'sandbox_tag_include_partial' => '{{ "hello"|upper }}',
+        ]);
+
+        // preload the included template outside the sandbox so its verdict is cached
+        $twig->load('sandbox_tag_include_partial');
+
+        $this->expectException(SecurityNotAllowedFilterError::class);
+        $twig->load('sandbox_tag_include_index')->render([]);
+    }
+
+    public function testSandboxTagIncludeIgnoreMissingWithPreloadedTemplate()
+    {
+        $twig = $this->getEnvironment(false, [], [
+            'sandbox_tag_include_im_index' => '{% sandbox %}{% include "sandbox_tag_include_im_partial" ignore missing %}{% endsandbox %}',
+            'sandbox_tag_include_im_partial' => '{{ "hello"|upper }}',
+        ]);
+
+        // preload the included template outside the sandbox so its verdict is cached
+        $twig->load('sandbox_tag_include_im_partial');
+
+        $this->expectException(SecurityNotAllowedFilterError::class);
+        $twig->load('sandbox_tag_include_im_index')->render([]);
     }
 
     public function testMacrosInASandbox()

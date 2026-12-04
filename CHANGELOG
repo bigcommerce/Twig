@@ -1,3 +1,7 @@
+# 1.44.9 (2026-XX-XX)
+
+ * Fix a sandbox bypass where `{% sandbox %}{% include %}` skipped the security check on an already-loaded template (CVE-2026-46638)
+
 # 1.44.8 (2024-09-09)
 
  * Fix a security issue when an included sandboxed template has been loaded before without the sandbox context
