@@ -20,10 +20,12 @@ use Twig\Node\Expression\Binary\ConcatBinary;
 use Twig\Node\Expression\Binary\EqualBinary;
 use Twig\Node\Expression\Binary\GreaterBinary;
 use Twig\Node\Expression\Binary\GreaterEqualBinary;
+use Twig\Node\Expression\Binary\InBinary;
 use Twig\Node\Expression\Binary\LessBinary;
 use Twig\Node\Expression\Binary\LessEqualBinary;
 use Twig\Node\Expression\Binary\MatchesBinary;
 use Twig\Node\Expression\Binary\NotEqualBinary;
+use Twig\Node\Expression\Binary\NotInBinary;
 use Twig\Node\Expression\Binary\RangeBinary;
 use Twig\Node\Expression\ConditionalExpression;
 use Twig\Node\Expression\FilterExpression;
@@ -96,6 +98,8 @@ class SandboxNodeVisitor extends AbstractNodeVisitor
                 || $node instanceof LessEqualBinary
                 || $node instanceof MatchesBinary
                 || $node instanceof RangeBinary
+                || $node instanceof InBinary
+                || $node instanceof NotInBinary
             ) {
                 $this->wrapNode($node, 'left');
                 $this->wrapNode($node, 'right');

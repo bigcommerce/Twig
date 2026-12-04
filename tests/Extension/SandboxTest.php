@@ -17,6 +17,7 @@ use Twig\Extension\SandboxExtension;
 use Twig\Extension\StringLoaderExtension;
 use Twig\Loader\ArrayLoader;
 use Twig\Sandbox\SecurityError;
+use Twig\Sandbox\SecurityNotAllowedFilterError;
 use Twig\Sandbox\SecurityPolicy;
 
 class SandboxTest extends \PHPUnit\Framework\TestCase
@@ -227,6 +228,22 @@ class SandboxTest extends \PHPUnit\Framework\TestCase
         }
     }
 
+    /**
+     * @dataProvider getSandboxUnallowedToStringCollectionTests
+     */
+    public function testSandboxUnallowedToStringCollections($template, $context)
+    {
+        $twig = $this->getEnvironment(true, [], ['index' => $template], ['if'], ['join', 'replace'], [], [], []);
+        try {
+            $twig->load('index')->render($context);
+            $this->fail('Sandbox throws a SecurityError exception when an object in a collection is implicitly coerced to string');
+        } catch (SecurityError $e) {
+            $this->assertInstanceOf('\Twig\Sandbox\SecurityNotAllowedMethodError', $e, 'Exception should be an instance of Twig_Sandbox_SecurityNotAllowedMethodError');
+            $this->assertEquals('Twig\Tests\Extension\FooObject', $e->getClassName(), 'Exception should be raised on the "Twig\Tests\Extension\FooObject" class');
+            $this->assertEquals('__tostring', $e->getMethodName(), 'Exception should be raised on the "__toString" method');
+        }
+    }
+
     public function getSandboxUnallowedToStringCoercionTests()
     {
         return [
@@ -239,6 +256,21 @@ class SandboxTest extends \PHPUnit\Framework\TestCase
             'import_name' => ['{% import obj as m %}'],
             'extends_parent' => ['{% extends obj %}'],
             'dynamic_attribute_name' => ['{{ arr[obj] }}'],
+        ];
+    }
+
+    public function getSandboxUnallowedToStringCollectionTests()
+    {
+        $array = ['obj' => new FooObject()];
+        $traversable = new \ArrayObject([new FooObject()]);
+
+        return [
+            'join_array' => ['{{ items|join(",") }}', ['items' => $array]],
+            'join_traversable' => ['{{ items|join(",") }}', ['items' => $traversable]],
+            'replace_array' => ['{{ "obj"|replace(items) }}', ['items' => $array]],
+            'in_needle' => ['{% if needle in items %}{% endif %}', ['needle' => new FooObject(), 'items' => ['z']]],
+            'not_in_haystack_array' => ['{% if "z" not in items %}{% endif %}', ['items' => $array]],
+            'not_in_haystack_traversable' => ['{% if "z" not in items %}{% endif %}', ['items' => $traversable]],
         ];
     }
 
@@ -380,6 +412,73 @@ class SandboxTest extends \PHPUnit\Framework\TestCase
             $this->assertInstanceOf('\Twig\Sandbox\SecurityNotAllowedTagError', $e, 'Exception should be an instance of Twig_Sandbox_SecurityNotAllowedTagError');
             $this->assertEquals('sandbox', $e->getTagName());
         }
+    }
+
+    // CVE-2026-49981: a cached template is re-checked against the current sandbox
+    // state; one first rendered outside the sandbox must not keep an "all clear"
+    // verdict when later rendered inside it.
+    public function testSandboxReChecksSecurityForCachedTemplateWhenSandboxEnabled()
+    {
+        $twig = $this->getEnvironment(false, [], [
+            'cached_49981' => '{{ "hello"|upper }}',
+        ]);
+
+        // first render outside the sandbox must not freeze the verdict
+        $this->assertSame('HELLO', $twig->load('cached_49981')->render([]));
+
+        $twig->getExtension(SandboxExtension::class)->enableSandbox();
+
+        $this->expectException(SecurityNotAllowedFilterError::class);
+        $twig->load('cached_49981')->render([]);
+    }
+
+    // CVE-2026-49981: the same must hold for a macro called on a template that
+    // was imported (and so constructed) outside the sandbox.
+    public function testSandboxReChecksSecurityForPreloadedMacroTemplate()
+    {
+        $twig = $this->getEnvironment(false, [], [
+            'macros_49981' => '{% macro hello(n) %}{{ n|upper }}{% endmacro %}',
+            'main_49981' => '{% import "macros_49981" as m %}{{ m.hello("x") }}',
+            'preload_49981' => '{% import "macros_49981" as m %}',
+        ], ['import', 'macro']);
+
+        // preload the macro template outside the sandbox
+        $twig->load('preload_49981')->render([]);
+
+        $twig->getExtension(SandboxExtension::class)->enableSandbox();
+
+        $this->expectException(SecurityNotAllowedFilterError::class);
+        $twig->load('main_49981')->render([]);
+    }
+
+    // CVE-2026-46638: a {% sandbox %}{% include %} must re-run the security check
+    // even when the included template was already loaded outside the sandbox.
+    public function testSandboxTagIncludeWithPreloadedTemplate()
+    {
+        $twig = $this->getEnvironment(false, [], [
+            'sandbox_tag_include_index' => '{% sandbox %}{% include "sandbox_tag_include_partial" %}{% endsandbox %}',
+            'sandbox_tag_include_partial' => '{{ "hello"|upper }}',
+        ]);
+
+        // preload the included template outside the sandbox so its verdict is cached
+        $twig->load('sandbox_tag_include_partial');
+
+        $this->expectException(SecurityNotAllowedFilterError::class);
+        $twig->load('sandbox_tag_include_index')->render([]);
+    }
+
+    public function testSandboxTagIncludeIgnoreMissingWithPreloadedTemplate()
+    {
+        $twig = $this->getEnvironment(false, [], [
+            'sandbox_tag_include_im_index' => '{% sandbox %}{% include "sandbox_tag_include_im_partial" ignore missing %}{% endsandbox %}',
+            'sandbox_tag_include_im_partial' => '{{ "hello"|upper }}',
+        ]);
+
+        // preload the included template outside the sandbox so its verdict is cached
+        $twig->load('sandbox_tag_include_im_partial');
+
+        $this->expectException(SecurityNotAllowedFilterError::class);
+        $twig->load('sandbox_tag_include_im_index')->render([]);
     }
 
     public function testMacrosInASandbox()

@@ -68,6 +68,11 @@ class MacroNode extends Node
             ->indent()
         ;
 
+        // A macro can be called on a template instance that was loaded (and so
+        // constructed) outside the sandbox, so the sandbox check must run when
+        // the macro is invoked rather than only at construction (CVE-2026-49981).
+        $compiler->write("\$this->ensureSecurityChecked();\n\n");
+
         $compiler
             ->write("\$context = \$this->env->mergeGlobals([\n")
             ->indent()
