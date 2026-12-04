@@ -36,6 +36,8 @@ class IncludeNode extends Node implements NodeOutputInterface
     {
         $compiler->addDebugInfo($this);
 
+        $sandboxed = $this->hasAttribute('sandboxed') && $this->getAttribute('sandboxed');
+
         if ($this->getAttribute('ignore_missing')) {
             $template = $compiler->getVarName();
 
@@ -58,14 +60,29 @@ class IncludeNode extends Node implements NodeOutputInterface
                 ->write("}\n")
                 ->write(sprintf("if ($%s) {\n", $template))
                 ->indent()
-                ->write(sprintf('$%s->display(', $template))
             ;
+            if ($sandboxed) {
+                $compiler->write(sprintf("\$%s->unwrap()->checkSecurity();\n", $template));
+            }
+            $compiler->write(sprintf('$%s->display(', $template));
             $this->addTemplateArguments($compiler);
             $compiler
                 ->raw(");\n")
                 ->outdent()
                 ->write("}\n")
             ;
+        } elseif ($sandboxed) {
+            $template = $compiler->getVarName();
+
+            $compiler->write(sprintf('$%s = ', $template));
+            $this->addGetTemplate($compiler);
+            $compiler
+                ->raw(";\n")
+                ->write(sprintf("\$%s->unwrap()->checkSecurity();\n", $template))
+                ->write(sprintf('$%s->display(', $template))
+            ;
+            $this->addTemplateArguments($compiler);
+            $compiler->raw(");\n");
         } else {
             $this->addGetTemplate($compiler);
             $compiler->raw('->display(');
