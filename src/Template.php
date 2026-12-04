@@ -551,6 +551,13 @@ abstract class Template implements \Twig_TemplateInterface
      */
     protected function getAttribute($object, $item, array $arguments = [], $type = self::ANY_CALL, $isDefinedTest = false, $ignoreStrictCheck = false)
     {
+        // a dynamic attribute name that is an object is coerced to string when
+        // used as an array offset, property or method name, so run it through
+        // the sandbox policy first (CVE-2026-47732)
+        if ($item instanceof \Stringable) {
+            $this->env->getExtension('\Twig\Extension\SandboxExtension')->ensureToStringAllowed($item);
+        }
+
         // array
         if (self::METHOD_CALL !== $type) {
             $arrayItem = \is_bool($item) || \is_float($item) ? (int) $item : $item;
