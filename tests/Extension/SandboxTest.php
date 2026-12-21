@@ -256,6 +256,9 @@ class SandboxTest extends \PHPUnit\Framework\TestCase
             'import_name' => ['{% import obj as m %}'],
             'extends_parent' => ['{% extends obj %}'],
             'dynamic_attribute_name' => ['{{ arr[obj] }}'],
+            'block_name' => ['{{ block(obj) }}'],
+            'block_defined_test' => ['{% if block(obj) is defined %}{% endif %}'],
+            'constant_test' => ['{% if "x" is constant(obj) %}{% endif %}'],
         ];
     }
 
