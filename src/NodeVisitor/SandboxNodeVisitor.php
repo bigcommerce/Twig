@@ -27,6 +27,7 @@ use Twig\Node\Expression\Binary\MatchesBinary;
 use Twig\Node\Expression\Binary\NotEqualBinary;
 use Twig\Node\Expression\Binary\NotInBinary;
 use Twig\Node\Expression\Binary\RangeBinary;
+use Twig\Node\Expression\BlockReferenceExpression;
 use Twig\Node\Expression\ConditionalExpression;
 use Twig\Node\Expression\FilterExpression;
 use Twig\Node\Expression\FunctionExpression;
@@ -119,7 +120,14 @@ class SandboxNodeVisitor extends AbstractNodeVisitor
                 // coerce their operands to string
                 if ('empty' === $node->getAttribute('name')) {
                     $this->wrapNode($node, 'node');
+                } elseif ('constant' === $node->getAttribute('name') && $node->hasNode('arguments')) {
+                    // the "constant" test passes its first argument to constant()
+                    $this->wrapArrayNode($node, 'arguments');
                 }
+            } elseif ($node instanceof BlockReferenceExpression) {
+                // the block name (and template) are coerced to string by the runtime
+                $this->wrapNode($node, 'name');
+                $this->wrapNode($node, 'template');
             } elseif ($node instanceof IncludeNode || $node instanceof ImportNode) {
                 // the loader resolves the template-name expression by coercing it to a string
                 $this->wrapNode($node, 'expr');
